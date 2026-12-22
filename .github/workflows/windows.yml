@@ -33,13 +33,20 @@ jobs:
         run: python -m unittest -v
       - name: Run installed CLI in Windows PowerShell
         shell: powershell
+        # PowerShell 5.1 reads the runner's BOM-less script using the system code page.
+        env:
+          MODEL_FILE: 'Модель заказа.json'
+          SOURCE_FILE: 'Заказ клиента.rsf'
+          PROOF_DIR: 'Проверка заказа'
+          MODEL_AUTHOR: 'Иван Петров'
         run: |
-          ramus-idef0 example -o 'Модель заказа.json'
-          ramus-idef0 create 'Модель заказа.json' 'Заказ клиента.rsf'
-          '{"author":"Иван Петров"}' | Set-Content -Encoding UTF8 patch.json
-          ramus-idef0 edit 'Заказ клиента.rsf' patch.json revised.rsf
-          ramus-idef0 render revised.rsf 'Проверка заказа'
-          ramus-idef0 inspect 'Проверка заказа\roundtrip.rsf' -o result.json
+          ramus-idef0 example -o $env:MODEL_FILE
+          ramus-idef0 create $env:MODEL_FILE $env:SOURCE_FILE
+          @{ author = $env:MODEL_AUTHOR } | ConvertTo-Json | Set-Content -Encoding UTF8 patch.json
+          ramus-idef0 edit $env:SOURCE_FILE patch.json revised.rsf
+          ramus-idef0 render revised.rsf $env:PROOF_DIR
+          $roundtrip = Join-Path $env:PROOF_DIR 'roundtrip.rsf'
+          ramus-idef0 inspect $roundtrip -o result.json
           $model = Get-Content -Raw -Encoding UTF8 result.json | ConvertFrom-Json
-          if ($model.author -ne 'Иван Петров') { throw 'Author lost during round trip' }
-          ramus-idef0 check-layout 'Проверка заказа\roundtrip.rsf'
+          if ($model.author -cne $env:MODEL_AUTHOR) { throw 'Author lost during round trip' }
+          ramus-idef0 check-layout $roundtrip
