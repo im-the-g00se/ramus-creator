@@ -5,6 +5,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from . import session
+
 LIVE = 2147483647
 CROSS = 'crosspoint_sequence'
 ORD = 'ordinates__sequence'
@@ -131,6 +133,20 @@ class Archive:
         self.sequence[sequence] += 1
         return value
 
+    def open_context(self, title, previous_title=None):
+        preserve = previous_title is not None and not session.missing(self.files)
+        if preserve and previous_title == title:
+            return
+        attrs = {a['ATTRIBUTE_ID']: a for a in self['attributes'] if a['REMOVED_BRANCH_ID'] == LIVE}
+        links = [r for r in self['qualifiers_attributes'] if r['QUALIFIER_ID'] == 14]
+        # On rename, update only our default session without deserializing user data.
+        if preserve and self.files[session.PATH] != session.encode(attrs, links, previous_title):
+            return
+        self.files[session.PATH] = session.encode(attrs, links, title)
+        path = '/' + session.PATH
+        if not any(r['STREAM_ID'] == path and r['REMOVED_BRANCH_ID'] == LIVE for r in self['streams']):
+            self.change('streams').append(dict(STREAM_ID=path, CREATED_BRANCH_ID=0, REMOVED_BRANCH_ID=LIVE))
+
     def save(self, path):
         # Validate what the reader will see, including XML escaping, before opening the destination.
         for name, table in self.tables.items():
@@ -204,6 +220,8 @@ class Model:
             if row['ELEMENT_ID'] in self.live:
                 self.points.setdefault(row['ELEMENT_ID'], []).append(row)
         self.warnings = []
+        if session.missing(db.files):
+            self.warnings.append('Нет открытых вкладок: Ramus покажет пустое окно. Выполните edit с {}.')
         self.check_sectors()
 
     def values(self, name, attribute):

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 
 class RamusCLI(unittest.TestCase):
@@ -47,6 +48,36 @@ class RamusCLI(unittest.TestCase):
         self.assertEqual(result['sectors'], original['sectors'])
         self.assertEqual(result['warnings'], [])
         self.assertEqual(self.source.read_bytes(), before)
+
+    def test_edit_repairs_empty_workspace(self):
+        model = self.example()
+        original = self.folder / 'original.rsf'
+        repaired = self.folder / 'repaired.rsf'
+        session = 'user/gui/session.binary'
+        with ZipFile(self.source) as source, ZipFile(original, 'w') as archive:
+            for name in source.namelist():
+                archive.writestr(name, b'' if name == session else source.read(name))
+
+        self.assertIn('пустое окно', self.inspect(original)['warnings'][0])
+        self.cli('edit', original, '-', repaired, stdin='{}')
+
+        self.assertEqual(self.inspect(repaired), model)
+        with ZipFile(self.source) as source, ZipFile(repaired) as result:
+            self.assertEqual(result.read(session), source.read(session))
+
+    def test_edit_preserves_user_workspace_on_rename(self):
+        self.example()
+        custom = self.folder / 'custom.rsf'
+        revised = self.folder / 'revised.rsf'
+        session = 'user/gui/session.binary'
+        with ZipFile(self.source) as source, ZipFile(custom, 'w') as archive:
+            for name in source.namelist():
+                archive.writestr(name, b'custom workspace' if name == session else source.read(name))
+
+        self.cli('edit', custom, '-', revised, stdin='{"title":"Новый проект"}')
+
+        with ZipFile(revised) as result:
+            self.assertEqual(result.read(session), b'custom workspace')
 
     def test_windows_json_encodings_and_paths(self):
         spec = self.folder / 'Модель заказа.json'
@@ -129,6 +160,35 @@ class RamusCLI(unittest.TestCase):
 
         self.assertIn(f'проходит через подпись (сектор {ports["C"]})', errors)
         self.assertIn(f'подпись (сектор {ports["I"]}) накладывается на блок A0', errors)
+
+    @unittest.skipUnless(os.environ.get('RAMUS_TEST_GUI') == '1' and os.environ.get('RAMUS_JAR'),
+                         'Set RAMUS_TEST_GUI=1 and RAMUS_JAR to run the desktop client')
+    def test_desktop_restores_diagrams(self):
+        spec = json.loads(self.cli('example'))
+        title = 'Заказы \U00020000'
+        probe = Path(__file__).with_name('SessionCheck.java')
+        for detail in (True, False):
+            with self.subTest(detail=detail), tempfile.TemporaryDirectory() as home:
+                project = Path(home) / 'model.rsf'
+                if detail:
+                    spec['title'] = title
+                    self.cli('create', '-', project, stdin=json.dumps(spec))
+                else:
+                    source = Path(home) / 'source.rsf'
+                    self.cli('create', '-', source, stdin='{"title":"Test","name":"Task","C":["C"],"O":["O"]}')
+                    self.cli('edit', source, '-', project, stdin=json.dumps({'title': title}))
+                model = self.inspect(project)
+                a0 = next(k for k, block in model['blocks'].items() if block['code'] == 'A0')
+
+                result = subprocess.run(
+                    ['java', '-Dfile.encoding=UTF-8', '-Dapple.awt.UIElement=true', '-cp', os.environ['RAMUS_JAR'],
+                     probe, project], capture_output=True, encoding='utf-8', timeout=30)
+
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('Model: ' + title, result.stdout)
+                self.assertIn('Tabs on open: 1', result.stdout)
+                if detail:
+                    self.assertIn(f'Decomposition: {a0}', result.stdout)
 
     @unittest.skipUnless(os.environ.get('RAMUS_JAR') or os.environ.get('RAMUS_TEST_RENDER') == '1',
                          'Set RAMUS_JAR or RAMUS_TEST_RENDER=1 to run with JDK 17+')

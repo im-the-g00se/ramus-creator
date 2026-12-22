@@ -524,4 +524,5 @@ def create(spec):
         arrows.extend(spec['arrows'])
     block = {k: spec[k] for k in ('name', 'bounds', 'diagram') if k in spec}
     builder.page(root, {'blocks': [block], 'arrows': arrows}, interface, context=True)
+    db.open_context(title)
     return db

@@ -86,8 +86,10 @@ def add_arrows(model, builder, pages, parents):
 
 
 def edit(model, patch):
-    keys(patch, 'title author rename labels decompose add_arrows')
+    keys(patch, 'title author rename labels decompose add_arrows open_context')
     db = model.db
+    previous_title = model.qualifier['QUALIFIER_NAME']
+    require(isinstance(patch.get('open_context', False), bool), 'open_context должен быть логическим значением')
     if 'title' in patch:
         title = text(patch['title'])
         db.change('qualifiers')
@@ -160,6 +162,7 @@ def edit(model, patch):
                 db.change('visual_datas')
                 visual['DATA'] = '8280808080808080'
             builder.page(block, page, ports)
+    db.open_context(model.qualifier['QUALIFIER_NAME'], None if patch.get('open_context') else previous_title)
     return db
 
 
