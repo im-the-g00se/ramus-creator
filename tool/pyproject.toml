@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ramus-idef0"
+version = "0.1.0"
+description = "Create, edit, validate and render Ramus 2.0.x IDEF0 projects"
+requires-python = ">=3.9"
+
+[project.scripts]
+ramus-idef0 = "ramus_idef0.__main__:main"
+
+[tool.setuptools]
+packages = ["ramus_idef0"]
+
+[tool.setuptools.package-data]
+ramus_idef0 = ["order.json", "RamusCheck.java"]
